@@ -1,0 +1,8 @@
+{
+  "name": "Okabe-Ito inspired scientific encoding",
+  "version": "1.0.0",
+  "note": "Color-blind-aware starting palette, not a journal certification. Always encode meaning with labels and line styles as well.",
+  "colors": {"ink": "#233449", "muted": "#526579", "paper": "#ffffff", "panel": "#f0f5f9", "material": "#0072B2", "energy": "#E69F00", "information": "#009E73", "control": "#CC79A7", "sequence": "#233449", "feedback_loop": "#D55E00", "waste_outlet": "#777777", "dependency": "#56B4E9"},
+  "flow_styles": {"material": "solid", "energy": "dashed", "information": "dotted", "control": "dashed", "sequence": "solid", "feedback_loop": "dashed", "waste_outlet": "dotted", "dependency": "solid"},
+  "series": ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#233449"]
+}

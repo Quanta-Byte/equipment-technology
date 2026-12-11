@@ -1,0 +1,895 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:source-bound-diagram-ir:1.0.0",
+  "title": "Source-bound scientific diagram IR",
+  "type": "object",
+  "properties": {
+    "meta": {
+      "type": "object",
+      "properties": {
+        "case_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "diagram_type": {
+          "type": "string",
+          "enum": [
+            "apparatus",
+            "flowchart",
+            "material_flow",
+            "technical_route",
+            "bio_mechanism",
+            "data_chart",
+            "source_edit"
+          ]
+        },
+        "canvas": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "px",
+                "mm"
+              ]
+            },
+            "orientation": {
+              "type": "string",
+              "enum": [
+                "landscape",
+                "portrait"
+              ]
+            },
+            "dpi": {
+              "type": "integer",
+              "minimum": 300
+            }
+          },
+          "required": [
+            "width",
+            "height",
+            "unit",
+            "orientation",
+            "dpi"
+          ],
+          "additionalProperties": false
+        },
+        "font_family": {
+          "type": "string",
+          "minLength": 1
+        },
+        "palette": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          }
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "allow_canvas_growth": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "case_id",
+        "diagram_type",
+        "canvas",
+        "font_family",
+        "palette",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entity"
+      },
+      "minItems": 0
+    },
+    "relations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/relation"
+      },
+      "minItems": 0
+    },
+    "steps_or_stages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/stage"
+      },
+      "minItems": 0
+    },
+    "data_bindings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/binding"
+      },
+      "minItems": 0
+    },
+    "legend_items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/legend"
+      },
+      "minItems": 0
+    },
+    "uncertainties_and_conflicts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/uncertainty"
+      },
+      "minItems": 0
+    },
+    "insets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/inset"
+      },
+      "minItems": 0
+    }
+  },
+  "required": [
+    "meta",
+    "entities",
+    "relations",
+    "steps_or_stages",
+    "data_bindings",
+    "legend_items",
+    "uncertainties_and_conflicts"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "source": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quote": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "file",
+        "location",
+        "quote"
+      ],
+      "additionalProperties": false
+    },
+    "port": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+        },
+        "side": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right",
+            "top",
+            "bottom"
+          ]
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "in",
+            "out",
+            "both"
+          ]
+        },
+        "offset": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "id",
+        "side",
+        "role",
+        "offset"
+      ],
+      "additionalProperties": false
+    },
+    "param": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "minLength": 1
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "value",
+        "unit",
+        "source_ref"
+      ],
+      "additionalProperties": false
+    },
+    "entity": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/param"
+          }
+        },
+        "group": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stage_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/port"
+          },
+          "minItems": 0
+        },
+        "source_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verification_status": {
+          "type": "string",
+          "enum": [
+            "verified",
+            "inferred",
+            "missing_in_source"
+          ]
+        },
+        "parent_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+        },
+        "box": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "additionalProperties": false
+        },
+        "color_token": {
+          "type": "string",
+          "minLength": 1
+        },
+        "legend_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+        },
+        "allow_isolated": {
+          "type": "boolean"
+        },
+        "container": {
+          "type": "boolean"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "input",
+            "method",
+            "output",
+            "milestone",
+            "other"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "category",
+        "symbol",
+        "count",
+        "params",
+        "group",
+        "stage_id",
+        "ports",
+        "source_ref",
+        "verification_status"
+      ],
+      "additionalProperties": false
+    },
+    "relation": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+        },
+        "from_port": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+        },
+        "to_port": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+        },
+        "flow_type": {
+          "type": "string",
+          "enum": [
+            "material",
+            "energy",
+            "information",
+            "control",
+            "sequence",
+            "feedback_loop",
+            "waste_outlet",
+            "dependency"
+          ]
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "forward",
+            "bidirectional",
+            "undirected"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "line_style": {
+          "type": "string",
+          "enum": [
+            "solid",
+            "dashed",
+            "dotted"
+          ]
+        },
+        "color_token": {
+          "type": "string",
+          "minLength": 1
+        },
+        "condition": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "legend_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+        },
+        "marker": {
+          "type": "string",
+          "enum": [
+            "arrow",
+            "bar",
+            "none"
+          ]
+        },
+        "allow_reverse": {
+          "type": "boolean"
+        },
+        "loop": {
+          "type": "boolean"
+        },
+        "verification_status": {
+          "type": "string",
+          "enum": [
+            "verified",
+            "inferred",
+            "missing_in_source"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "from",
+        "from_port",
+        "to",
+        "to_port",
+        "flow_type",
+        "direction",
+        "label",
+        "line_style",
+        "color_token",
+        "condition",
+        "source_ref",
+        "legend_id",
+        "marker"
+      ],
+      "additionalProperties": false
+    },
+    "stage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "source_number": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "entity_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+          },
+          "minItems": 1
+        },
+        "parallel": {
+          "type": "boolean"
+        },
+        "loop": {
+          "type": "boolean"
+        },
+        "goal": {
+          "type": "string"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "milestone": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+          },
+          "minItems": 0
+        },
+        "source_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "number",
+        "source_number",
+        "title",
+        "entity_ids",
+        "parallel",
+        "loop",
+        "goal",
+        "inputs",
+        "outputs",
+        "milestone",
+        "depends_on",
+        "source_ref"
+      ],
+      "additionalProperties": false
+    },
+    "binding": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "csv",
+            "tsv",
+            "json",
+            "xlsx",
+            "xlsm"
+          ]
+        },
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "json_path": {
+          "type": "string"
+        },
+        "x_column": {
+          "type": "string",
+          "minLength": 1
+        },
+        "y_columns": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "row_range": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "units": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "aggregation": {
+          "type": "string",
+          "enum": [
+            "none",
+            "mean",
+            "sum"
+          ]
+        },
+        "x_label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "y_label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "chart_type": {
+          "type": "string",
+          "enum": [
+            "line",
+            "scatter",
+            "bar"
+          ]
+        },
+        "source_ref": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "id",
+        "file",
+        "format",
+        "x_column",
+        "y_columns",
+        "row_range",
+        "units",
+        "aggregation",
+        "x_label",
+        "y_label",
+        "chart_type",
+        "source_ref"
+      ],
+      "additionalProperties": false
+    },
+    "legend": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+        },
+        "meaning": {
+          "type": "string",
+          "minLength": 1
+        },
+        "color_token": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line_style": {
+          "type": "string",
+          "enum": [
+            "solid",
+            "dashed",
+            "dotted"
+          ]
+        },
+        "marker": {
+          "type": "string",
+          "enum": [
+            "arrow",
+            "bar",
+            "none"
+          ]
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "meaning",
+        "color_token",
+        "line_style",
+        "marker"
+      ],
+      "additionalProperties": false
+    },
+    "uncertainty": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+        },
+        "entity_or_relation_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+          },
+          "minItems": 0
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "error"
+          ]
+        },
+        "resolution_status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "resolved"
+          ]
+        },
+        "resolution": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "entity_or_relation_ids",
+        "description",
+        "severity",
+        "resolution_status",
+        "resolution"
+      ],
+      "additionalProperties": false
+    },
+    "inset": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+        },
+        "entity_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+          },
+          "minItems": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scale": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "source_ref": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "id",
+        "entity_ids",
+        "title",
+        "scale",
+        "source_ref"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

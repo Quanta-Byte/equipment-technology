@@ -1,0 +1,183 @@
+{
+  "meta": {
+    "case_id": "illustrative-only-001",
+    "diagram_type": "apparatus",
+    "canvas": {
+      "width": 1000,
+      "height": 440,
+      "unit": "px",
+      "orientation": "landscape",
+      "dpi": 300
+    },
+    "font_family": "Noto Sans CJK SC",
+    "palette": {},
+    "title": "示意示例 · Water transfer apparatus",
+    "allow_canvas_growth": true
+  },
+  "entities": [
+    {
+      "id": "R1",
+      "name": "储液罐 R1",
+      "category": "tank",
+      "symbol": "tank",
+      "count": 1,
+      "params": {
+        "volume": {
+          "value": 2,
+          "unit": "L",
+          "source_ref": {
+            "file": "minimal_example_input.md",
+            "location": "line:3",
+            "quote": "2 L"
+          }
+        }
+      },
+      "group": null,
+      "stage_id": null,
+      "ports": [
+        {
+          "id": "in",
+          "side": "left",
+          "role": "in",
+          "offset": 0.5
+        },
+        {
+          "id": "out",
+          "side": "right",
+          "role": "out",
+          "offset": 0.5
+        }
+      ],
+      "source_ref": {
+        "file": "minimal_example_input.md",
+        "location": "line:3",
+        "quote": "储液罐 R1 (reservoir) holds 2 L of water."
+      },
+      "verification_status": "verified"
+    },
+    {
+      "id": "P1",
+      "name": "泵 P1",
+      "category": "pump",
+      "symbol": "pump",
+      "count": 1,
+      "params": {},
+      "group": null,
+      "stage_id": null,
+      "ports": [
+        {
+          "id": "in",
+          "side": "left",
+          "role": "in",
+          "offset": 0.5
+        },
+        {
+          "id": "out",
+          "side": "right",
+          "role": "out",
+          "offset": 0.5
+        }
+      ],
+      "source_ref": {
+        "file": "minimal_example_input.md",
+        "location": "line:4",
+        "quote": "泵 P1 (pump) transfers water from R1 outlet to P1 inlet."
+      },
+      "verification_status": "verified"
+    },
+    {
+      "id": "R2",
+      "name": "反应器 R2",
+      "category": "reactor",
+      "symbol": "reactor",
+      "count": 1,
+      "params": {
+        "temperature": {
+          "value": 25,
+          "unit": "°C",
+          "source_ref": {
+            "file": "minimal_example_input.md",
+            "location": "line:6",
+            "quote": "25 °C"
+          }
+        }
+      },
+      "group": null,
+      "stage_id": null,
+      "ports": [
+        {
+          "id": "in",
+          "side": "left",
+          "role": "in",
+          "offset": 0.5
+        },
+        {
+          "id": "out",
+          "side": "right",
+          "role": "out",
+          "offset": 0.5
+        }
+      ],
+      "source_ref": {
+        "file": "minimal_example_input.md",
+        "location": "line:5",
+        "quote": "反应器 R2 (reactor) receives water from P1 outlet at R2 inlet."
+      },
+      "verification_status": "verified"
+    }
+  ],
+  "relations": [
+    {
+      "id": "F1",
+      "from": "R1",
+      "from_port": "out",
+      "to": "P1",
+      "to_port": "in",
+      "flow_type": "material",
+      "direction": "forward",
+      "label": "water",
+      "line_style": "solid",
+      "color_token": "material",
+      "condition": null,
+      "source_ref": {
+        "file": "minimal_example_input.md",
+        "location": "line:4",
+        "quote": "transfers water from R1 outlet to P1 inlet."
+      },
+      "legend_id": "water",
+      "marker": "arrow"
+    },
+    {
+      "id": "F2",
+      "from": "P1",
+      "from_port": "out",
+      "to": "R2",
+      "to_port": "in",
+      "flow_type": "material",
+      "direction": "forward",
+      "label": "water",
+      "line_style": "solid",
+      "color_token": "material",
+      "condition": null,
+      "source_ref": {
+        "file": "minimal_example_input.md",
+        "location": "line:5",
+        "quote": "receives water from P1 outlet at R2 inlet."
+      },
+      "legend_id": "water",
+      "marker": "arrow"
+    }
+  ],
+  "steps_or_stages": [],
+  "data_bindings": [],
+  "legend_items": [
+    {
+      "id": "water",
+      "meaning": "Water / 水流",
+      "color_token": "material",
+      "line_style": "solid",
+      "marker": "arrow"
+    }
+  ],
+  "uncertainties_and_conflicts": []
+}

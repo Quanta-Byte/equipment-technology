@@ -1,0 +1,23 @@
+{
+  "version": "1.0.0",
+  "note": "Normalized 100 x 60 display primitives; icons are schematic and imply no unreported physical construction.",
+  "symbols": {
+    "unit": {"primitive": "rect", "label": "equipment unit"},
+    "reactor": {"primitive": "vessel", "label": "reactor or vessel"},
+    "tank": {"primitive": "vessel", "label": "tank"},
+    "valve": {"primitive": "bowtie", "label": "valve"},
+    "pump": {"primitive": "pump", "label": "pump"},
+    "sensor": {"primitive": "ellipse", "label": "sensor"},
+    "stage": {"primitive": "rect", "label": "stage"},
+    "process": {"primitive": "rect", "label": "process"},
+    "decision": {"primitive": "diamond", "label": "condition"},
+    "terminal": {"primitive": "rounded", "label": "start or end"},
+    "cell": {"primitive": "ellipse", "label": "cell"},
+    "organelle": {"primitive": "ellipse", "label": "organelle"},
+    "protein": {"primitive": "rounded", "label": "protein"},
+    "pathway": {"primitive": "rect", "label": "pathway"},
+    "milestone": {"primitive": "diamond", "label": "milestone"},
+    "data_series": {"primitive": "rect", "label": "data source"}
+  },
+  "markers": {"activation": "arrow", "inhibition": "bar", "none": "none"}
+}

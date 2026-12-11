@@ -1,0 +1,100 @@
+# Source-bound scientific diagrams · v1.0.0
+
+A relocatable, text-only Skill for apparatus_and_technical_route. It reads actual
+research files, makes a source-bound JSON IR, creates or patches editable SVG,
+and verifies genuine PDF/PNG exports. Scientific interpretation belongs to the
+Agent; deterministic tools handle geometry, file checks and change tracking.
+
+## Install and run
+
+Keep this directory intact. Harbor authors submit its contents as
+`/app/submission/`; Harbor installs them at `/skills/weekly-skill`. The local
+Windows directory named submission contains the same tree. Python 3.10+ is the
+supported syntax baseline. Nothing uses the author's home directory or credentials.
+All six commands support `--help`; operational logs are JSON on stdout.
+Exit 0 means the requested mechanical stage finished, not a scientific pass;
+exit 2 means an error or failed export QA. Inspect JSON reports and partial files.
+
+Start at [SKILL.md](SKILL.md), or execute the
+[illustrative example](examples/minimal_example_usage.md). No installation
+commands or downloads run automatically. Probe the evaluation machine every time.
+
+## Dependency and backend policy
+
+| Capability | Dependencies | Failure behavior |
+|---|---|---|
+| JSON/XML, graph checks, new SVG, exact-span SVG patches | Python standard library | Retain partial JSON and report invalid/missing source |
+| Full Draft 2020-12 schema validation | jsonschema (optional) | Bundled recursive schema subset; engine recorded |
+| Source PDF text verification | PyMuPDF (`fitz`) | Citation unverified; use inspected OCR transcript with original page link |
+| Source xlsx/xlsm | openpyxl | Explicit unsupported input, no silent conversion |
+| Charts and strict primitive renderer | Matplotlib, numpy, font with all actual glyphs | Editable SVG may remain; no claimed preview |
+| General SVG export | Inkscape / rsvg-convert / CairoSVG / WeasyPrint + PyMuPDF | Tries installed alternatives; rejects unsupported subset features |
+| PNG content, dimensions and DPI audit | Pillow | Cannot certify preview; status partial |
+| Vector PDF, font embedding and render probe | PyMuPDF | Unknown check recorded; independent PDF-tool check required |
+| Font glyph coverage | Matplotlib FreeType or fontconfig charset | Unknown coverage blocks export certification |
+
+Discovery records tool paths, versions, resources.yaml and available fonts.
+Importability does not prove a renderer works (e.g. Cairo DLL failure): exports
+test each backend and record failures. No external dependency is silently assumed.
+The fallback chain improves availability; arbitrary machines cannot be guaranteed
+100% rendering success without a suitable installed backend and font.
+
+## Interfaces
+
+| Script | Main input | Main output |
+|---|---|---|
+| env_probe.py | optional --resources | env_capabilities.json |
+| ir_validator.py | IR + --source-root | validation and file/location/quote/hash provenance |
+| svg_compiler.py | valid IR | seven-layer SVG, layout.json, provenance.json |
+| chart_builder.py | IR --binding ID | chart.svg/pdf/png, exact row/column data_mapping.json |
+| source_patch_editor.py | original.svg patch.json | edited.svg, byte-span change_log.json |
+| export_and_audit.py | SVG + optional case/IR/native fields | vector PDF, >=300 DPI PNG, export_audit.json, result.json |
+
+`common.py` is a support module, not an extra command. Sources resolve from the
+explicit source root; chart row ranges are inclusive 1-based data rows, excluding
+the header. IR box coordinates use viewBox units (px at 96 dpi), even when the
+physical canvas is in millimeters. Auto growth changes canvas size and is reported;
+set allow_canvas_growth=false if the workorder fixes dimensions, then repair
+overflow instead of quietly resizing. A strict-size layout may need explicit boxes.
+
+Each semantic element has source_ref and stable IDs. Default layouts are graph
+bands/orthogonal routing; phase membership and explicit dependencies construct
+roadmaps; parent containers express compartments; source-based arrow/bar markers
+express activation/inhibition. Insets are schematic detail symbols only. Colors
+use an Okabe-Ito-inspired palette with redundant line encodings; neither Nature nor
+Science has certified this library. Text wrapping is a mixed-width estimate;
+rendered visual review is required.
+
+## Integrity and scope
+
+Primary material overrides inferred topic labels. Quotations are checked at their
+declared page/line/cell/pointer and hashes record versions. Presence of a phrase
+does not establish its scientific meaning. Do not claim data fitting, significance,
+experimental validity or journal-format adaptation. Charts support line/scatter/
+grouped bar and task-authorized none/mean/sum; unsupported chart features require
+an actual source-reading script in the case work directory, not hand-entered data.
+
+SVG source edits preserve exact bytes outside declared target spans. They do not
+guarantee that changing text leaves its rendered width unchanged; inspect both
+the original and edited renders. Unsupported active content, external resources,
+non-UTF-8 source or rich-text parent replacements are rejected. Generic source
+editing does not force a new layer structure. SVG can be edited in Inkscape,
+Illustrator and SVG-capable editors; Draw.io import may retain SVG as an image
+rather than convert it to individually editable native diagram objects.
+
+Partial checkpoints never fabricate native result fields. A final completed state
+requires filled contract fields, verified exports/sources, no unresolved issues,
+and an honest visual/source review record. Machine checks cannot replace that
+review. Synthetic local tests are neither platform cases nor benchmark scores.
+
+## Sharing and maintenance
+
+Maintainer: repository contributors. Version: 1.0.0. Review changes to the schema
+and scripts together and rerun example plus source-edit/chart/failure tests.
+Only text resources belong in this submission tree: at most 50 files, 500KB each,
+2MB total; this implementation targets fewer than 20. Test artifacts and archives
+belong outside the tree. The public work repository is
+[Quanta-Byte/equipment-technology](https://github.com/Quanta-Byte/equipment-technology).
+GITHUB_URL.txt identifies this repository and the root SKILL.md. Verify public
+access to the actual files before claiming the +5 link credit; publication alone
+does not establish a platform score or bonus award.
