@@ -139,7 +139,7 @@ def validate(ir, source_root, verify_sources=True):
     colors = {}
     for e in entities:
         if len(entities) > 1 and not incident[e['id']] and not e.get('parent_id') and not any(n.get('parent_id') == e['id'] for n in entities) and not e.get('allow_isolated'):
-            issue('warning', 'isolated_node', e['id'], 'Confirm intended standalone unit; no invented connection')
+            issue('error', 'isolated_node', e['id'], 'Confirm intended standalone unit; no invented connection')
         colors.setdefault((e['category'], e['name']), []).append(e['id'])
     for key, group in colors.items():
         if len(group) > 1:
@@ -231,8 +231,10 @@ def validate(ir, source_root, verify_sources=True):
     for item in ir['uncertainties_and_conflicts']:
         if item.get('resolution_status') != 'resolved':
             issue('warning', 'unresolved_uncertainty', item['id'], item['description'])
+    from integrity import semantic_checks
+    inventory = semantic_checks(ir,source_root,issue,cache)
     verified = sum(p['ok'] for p in provenance)
-    return {'valid': not any(x['level'] == 'error' for x in issues), 'issues': issues, 'source_coverage': verified/len(provenance) if provenance else 0, 'source_verified': verified, 'source_total': len(provenance), 'provenance': provenance, 'schema_engine': schema_engine, 'limitation': 'Quote presence verifies citation location, not semantic entailment. Agent must inspect meaning, cardinality, direction, parameters and primary biological evidence.'}
+    return {'valid': not any(x['level'] == 'error' for x in issues), 'issues': issues, 'inventory':inventory, 'source_coverage': verified/len(provenance) if provenance else 0, 'source_verified': verified, 'source_total': len(provenance), 'provenance': provenance, 'schema_engine': schema_engine, 'limitation': 'Quote presence verifies citation location, not semantic entailment. Agent must inspect meaning, cardinality, direction, parameters and primary biological evidence.'}
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)

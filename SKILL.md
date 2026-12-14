@@ -12,6 +12,31 @@ a real case. Tools make no network/model API calls and never install dependencie
 automatically. Do not invent unreported connections, values, machinery,
 biological pathways, statistics or software state.
 
+## Recommended v2 workflow
+
+Read the actual workorder first. Use the command below once the IR and native
+fields are ready. It checkpoints result.json, validates sources, builds the
+figure, renders and audits it. The individual commands below are for diagnosis.
+
+```bash
+SKILL=/skills/weekly-skill
+python -B "$SKILL/scripts/export_and_audit.py" --build \
+  --case /input/case.json --ir /app/work/diagram_ir.json --source-root /input \
+  --result-fields /app/work/result_fields.json --out-dir /app/output
+```
+
+For source_edit append `--original /input/original.svg --patch /app/work/patch.json`
+using the actual original filename. For data_chart all bindings share one panel
+figure by default. Use `--binding ID` for separate files. If the contract is
+only in task.md, pass the transcribed `--contract` on every invocation.
+
+After inspecting the PNG, independently rendered PDF and relevant source pages,
+copy `svg_sha256` from export_audit.json into review.json together with the review
+fields below. Repeat the same command with `--review /app/work/review.json` and
+the updated native fields. Check delivery_checks.json for outstanding issues and
+validate the exact written result.json against the original contract. A successful
+render can still have a partial result. Each case needs its own clean output folder.
+
 ## Runtime and first checkpoint
 
 The platform installs this folder at `/skills/weekly-skill`; locate it from this
@@ -63,7 +88,16 @@ its entity names. PDF OCR is a work file with a link to the original page; inspe
 the rendered page before relying on OCR. Scanned PDF text extraction may fail;
 record that limitation and use only verified OCR/visual evidence.
 
-- Entities: distinguish V1/V2 and P1/P2; count is explicit or null. Give each
+- Before drawing, record source facts independently from the proposed geometry.
+  Put these in the optional top-level `source_inventory` array. Each record has
+  `kind` (entity, relation, stage or binding), `id`, `source_ref`, and `expect`
+  containing exact IR fields to check, e.g. `{"from":"R1","to":"P1","direction":"forward"}`.
+  Include the full inventory of each listed kind so omissions and additions
+  are detectable. Do not derive expectations from the completed SVG. Compare
+  inventory coverage with quote coverage and inspect geometry.readback.
+- Entities: use `source_term` for a literal source name if a label is translated.
+  Set `allow_isolated:true` only for a deliberately unconnected source item.
+  Distinguish V1/V2 and P1/P2; count is explicit or null. Give each
   real interface a unique port ID, side, role and offset (0..1). Parameters need
   their own value/unit/source_ref. Unknown parameters stay null with uncertainty.
 - Relations: `from` is the evidenced origin and `to` the destination; direction
@@ -111,13 +145,18 @@ Choose the route that matches the workorder:
    It reads CSV/TSV/JSON or xlsx/xlsm, writes chart.svg/pdf/png and a mapping
    report including source hash, selected rows and plotted values. Mean/sum is
    allowed only if the task specifies it. It rejects missing/nonfinite values;
-   do not impute or fabricate error bars. For unsupported chart types, author
+   do not impute or fabricate error bars. See README.md for unit conversions,
+   chart types, panel names, uncertainty columns and source-row mappings.
+   For unsupported chart types, author
    a small case-specific script in `/app/work` using the verified source data,
    preserve its code, and audit its real editable outputs.
 3. **Source-preserving edit**: inspect source element IDs and presentation first.
    Write `/app/work/patch.json` with `operations`: each has `op`, `target_id`,
    `source_ref`, `reason`; set_text adds value, set_attr adds attribute/value,
-   add_child adds xml, delete removes the selected element. Example operation:
+   add_child adds xml, delete removes the selected element. Supply a `region`
+   [x,y,width,height] in root viewBox units for each expected change, allowing
+   for stroke width and both old and new text bounds. Inspect edit_diff for
+   unchanged targets and differences outside the approved regions. Example operation:
    `{"op":"set_text","target_id":"label1","value":"25 °C","reason":"correct value from source","source_ref":{"file":"method.txt","location":"line:2","quote":"25 °C"}}`.
    Run `python "$SKILL/scripts/source_patch_editor.py" /input/original.svg /app/work/patch.json --source-root /input --out /app/output/edited.svg`.
    The tool preserves every byte outside each targeted span; it refuses missing
@@ -166,12 +205,13 @@ scientific correctness. For generic SVG, automated transform/path bounding-box
 coverage is incomplete; document a full-renderer query or visual check.
 
 Update native result_fields.json with actual result and artifact paths. Write an
-honest `/app/work/review.json` with `source_reviewed`, `visual_reviewed`,
+honest `/app/work/review.json` with `svg_sha256`, `source_reviewed`, `visual_reviewed`,
 `evidence` (actual files/pages/panels inspected), and `acknowledged_warnings`
 (exact warnings resolved by that review). Re-run export with `--review` and the
 native contract. Never create a review record without performing those checks.
-`result.json` retains case_id, native fields, status, sources, uncertainty,
-change_log, artifact hashes and contract coverage. Unknown fields remain null;
+`result.json` retains case_id and the native fields with their original types.
+For closed schemas keep extra checks and artifact hashes in delivery_checks.json
+and provenance.json. Unknown fields remain null;
 failed/partial runs must identify why and where useful artifacts exist. Preserve
 case-specific plotting/edit code with the artifacts when needed for rerunning.
 

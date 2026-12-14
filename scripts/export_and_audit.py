@@ -119,7 +119,7 @@ def render(svg,out,dpi=300,forced=None):
     width,height=round(pw*dpi/96),round(ph*dpi/96)
     if width*height>80000000:
         raise ValueError('PNG would exceed 80 million pixels; reduce canvas or split panels')
-    text=''.join(e.text or '' for e in root.iter() if e.tag.split('}')[-1]=='text')
+    text=''.join(''.join(e.itertext()) for e in root.iter() if e.tag.split('}')[-1]=='text')
     font=glyph_font(text,root.get('font-family'))
     if not font['coverage']:
         return {'ok':False,'attempts':[],'font':font,'reason':'no_font_covers_actual_labels'}
@@ -132,13 +132,15 @@ def render(svg,out,dpi=300,forced=None):
     with tempfile.TemporaryDirectory(prefix='source-bound-svg-') as temp:
         temp=Path(temp)
         copyroot=copy.deepcopy(root)
+        is_compiled=bool(root.get('data-compiler'))
         for e in copyroot.iter():
-            if e.tag.split('}')[-1]=='text':
+            if is_compiled and e.tag.split('}')[-1]=='text':
                 e.set('font-family',font['family'])
                 old=e.get('style','')
                 e.set('style',old+';font-family:'+font['family']+' !important')
         rendered=temp/'render.svg'
-        ET.ElementTree(copyroot).write(rendered,encoding='utf-8',xml_declaration=True)
+        if is_compiled:ET.ElementTree(copyroot).write(rendered,encoding='utf-8',xml_declaration=True)
+        else:shutil.copyfile(svg,rendered)
         for backend in candidates:
             tp,tn=temp/'trial.pdf',temp/'trial.png'
             for p in (tp,tn):
@@ -183,7 +185,7 @@ def render(svg,out,dpi=300,forced=None):
                 shutil.copyfile(tp,pdf)
                 shutil.copyfile(tn,png)
                 attempts.append({'backend':backend,'ok':True})
-                return {'ok':True,'backend':backend,'pdf':str(pdf),'png':str(png),'font':font,'attempts':attempts,'pixel_pdf':qa,'render_font_override':'Rendering copy only; original editable SVG bytes retained'}
+                return {'ok':True,'backend':backend,'pdf':str(pdf),'png':str(png),'font':font,'attempts':attempts,'pixel_pdf':qa,'render_font_override':font['family'] if is_compiled or backend=='matplotlib' else None}
             except Exception as exc:
                 attempts.append({'backend':backend,'ok':False,'reason':str(exc)[:2000]})
     return {'ok':False,'attempts':attempts,'font':font,'reason':'no_backend_produced_verified_exports'}
@@ -247,7 +249,7 @@ def pixel_pdf_audit(pdf,png,expected_width,expected_height,dpi):
         result['errors'].append('pdf_unreadable: '+str(exc))
     return result
 
-def geometry_audit(root,layer_policy='compiler'):
+def geometry_audit(root,layer_policy='compiler',ir=None):
     view,_,_=svg_size(root)
     result={'errors':[],'warnings':[],'violations':[]}
     if root.get('data-compile-status','complete')!='complete':
@@ -257,6 +259,11 @@ def geometry_audit(root,layer_policy='compiler'):
         result['errors'].append('duplicate_svg_ids')
     if layer_policy=='compiler':
         from svg_compiler import LAYERS
+        from integrity import readback
+        result['readback']=readback(root,ir)
+        if result['readback']['errors']:
+            result['errors'].append('semantic_svg_mismatch')
+            result['violations'].extend(result['readback']['errors'])
         missing=['layer-'+x for x in LAYERS if 'layer-'+x not in ids]
         if missing:
             result['errors'].append('missing_layers:'+','.join(missing))
@@ -333,11 +340,14 @@ def result_checkpoint(case,out,fields=None,contract=None,report=None,ir=None,rev
         data.setdefault(key,None)
     data['case_id']=case.get('case_id',case.get('id',ir['meta']['case_id'] if ir else None))
     data['status']='partial'
-    data.setdefault('uncertainty',[])
+    props=contract.get('properties',{}) if isinstance(contract,dict) else {}
+    closed=isinstance(contract,dict) and contract.get('additionalProperties') is False
+    native={k:v for k,v in data.items() if k in keys and k not in ('status','case_id') and v is not None}
+    if data.get('uncertainty') is None:data['uncertainty']=[]
     if not isinstance(data['uncertainty'],list):
         data['uncertainty']=[data['uncertainty']]
-    data.setdefault('change_log',[])
-    data.setdefault('sources',[])
+    if data.get('change_log') is None:data['change_log']=[]
+    if data.get('sources') is None:data['sources']=[]
     if ir:
         uncertainty=ir['uncertainties_and_conflicts']
         data['uncertainty']=[x for x in data['uncertainty'] if not isinstance(x,dict) or x.get('origin')!='ir']+[dict(x,origin='ir') for x in uncertainty if x.get('resolution_status')!='resolved']
@@ -347,9 +357,13 @@ def result_checkpoint(case,out,fields=None,contract=None,report=None,ir=None,rev
         data['change_log']=read_json(out/'change_log.json')
     artifacts=[]
     for artifact in sorted(out.iterdir()):
-        if artifact.is_file() and artifact.suffix in ('.svg','.pdf','.png','.json') and artifact.name not in ('result.json','export_audit.json'):
+        if artifact.is_file() and artifact.suffix in ('.svg','.pdf','.png','.json') and artifact.name not in ('result.json','export_audit.json','delivery_checks.json'):
             artifacts.append({'path':artifact.name,'bytes':artifact.stat().st_size,'sha256':digest(artifact)})
     data['artifacts']=artifacts
+    data.update(native)
+    if closed:
+        data={k:v for k,v in data.items() if k in props or k=='case_id'}
+    unresolved=[x for x in (ir or {}).get('uncertainties_and_conflicts',[]) if x.get('resolution_status')!='resolved']
     issues=[]
     if data['case_id'] is None:
         issues.append('case_id_missing')
@@ -359,6 +373,10 @@ def result_checkpoint(case,out,fields=None,contract=None,report=None,ir=None,rev
     if missing:
         issues.append('native_fields_unfilled:'+','.join(missing))
     if not initialize and report:
+        if review and review.get('svg_sha256')!=report.get('svg_sha256'):
+            issues.append('review_missing_or_stale_svg_sha256')
+        if not ir and report.get('layer_policy')=='compiler':
+            issues.append('source_ir_required_for_final_verification')
         acknowledged=set(review.get('acknowledged_warnings',[])) if review else set()
         if report.get('errors') or any(w not in acknowledged for w in report.get('warnings',[])):
             issues.append('export_QA_errors_or_unverified_checks')
@@ -370,11 +388,15 @@ def result_checkpoint(case,out,fields=None,contract=None,report=None,ir=None,rev
         issues.append('agent_source_and_visual_review_pending')
     elif not review.get('evidence'):
         issues.append('review_evidence_missing')
-    if data['uncertainty']:
+    if unresolved or (data.get('uncertainty') and 'uncertainty' not in native):
         issues.append('unresolved_uncertainty')
     # Candidate status must satisfy the native schema too. Never replace unknowns
     # with plausible scientific values just to satisfy required fields.
-    data['status']='completed' if not issues else 'partial'
+    def set_status():
+        outcome='completed' if not issues else ('failed' if not initialize and not any(a['path'].endswith(('.svg','.png','.pdf')) for a in artifacts) else 'partial')
+        if not closed or 'status' in props:data['status']=outcome
+        return outcome
+    set_status()
     if isinstance(contract,dict) and 'properties' in contract:
         try:
             import jsonschema
@@ -382,8 +404,8 @@ def result_checkpoint(case,out,fields=None,contract=None,report=None,ir=None,rev
                 issues.append('native_schema:'+str(list(err.path))+':'+err.message)
         except ImportError:
             issues.append('native_schema_types_unverified_without_jsonschema')
-    data['status']='completed' if not issues else ('failed' if not artifacts and not initialize else 'partial')
-    data['delivery_checks']={'contract_fields':keys,'unfilled_fields':missing,'issues':issues,'review':review,'scientific_judgement':'Agent must review actual material and renders; automated export/source checks do not establish scientific correctness.'}
+    checks={'status':set_status(),'contract_fields':keys,'unfilled_fields':missing,'issues':issues,'review':review,'artifacts':artifacts,'open_questions':unresolved}
+    write_json(out/'delivery_checks.json',checks)
     write_json(path,data)
     return data
 
@@ -391,7 +413,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('svg',nargs='?')
     p.add_argument('--out-dir',default='/app/output')
-    p.add_argument('--dpi',type=int,default=300)
+    p.add_argument('--dpi',type=int)
     p.add_argument('--backend',choices=['inkscape','rsvg-convert','cairosvg','weasyprint','matplotlib'])
     p.add_argument('--existing-exports',action='store_true',help='Audit chart/native renderer PDF and PNG with the same stem')
     p.add_argument('--layer-policy',choices=['compiler','source','chart'],default='compiler')
@@ -401,55 +423,136 @@ def main():
     p.add_argument('--contract',help='Native output_contract JSON transcribed from task.md when needed')
     p.add_argument('--result-fields',help='Agent-populated native result field JSON; preserved without flattening')
     p.add_argument('--review',help='Honest Agent review: source_reviewed, visual_reviewed, evidence')
+    p.add_argument('--build',action='store_true',help='Checkpoint, validate, dispatch IR, export and audit in one call')
+    p.add_argument('--original',help='Original editable SVG for --build source_edit')
+    p.add_argument('--patch',help='Operations JSON for --build source_edit')
+    p.add_argument('--binding',help='Select one chart binding, otherwise create all panels')
     p.add_argument('--initialize',action='store_true',help='Write partial result checkpoint before compilation')
     args=p.parse_args()
-    if args.dpi<300:
+    if args.dpi is not None and args.dpi<300:
         raise ValueError('Use at least 300 DPI')
     out=Path(args.out_dir)
     out.mkdir(parents=True,exist_ok=True)
     case=read_json(args.case) if args.case else {}
     ir=read_json(args.ir) if args.ir else None
+    args.dpi=args.dpi or (ir['meta']['canvas']['dpi'] if ir else 300)
     kwargs={'fields':read_json(args.result_fields) if args.result_fields else None,'contract':read_json(args.contract) if args.contract else None,'ir':ir,'review':read_json(args.review) if args.review else None}
     result_checkpoint(case,out,initialize=True,**kwargs)
     if args.initialize:
         log('result_checkpointed',out=str(out/'result.json'),status='partial')
         return
-    if not args.svg:
-        raise ValueError('SVG required unless --initialize')
+    source_root=args.source_root or case.get('source_root',str(Path(args.case).parent) if args.case else '/input')
+    if ir and case.get('case_id') and case['case_id']!=ir['meta']['case_id']:
+        raise ValueError('IR case_id must equal case.json case_id')
+    if args.build:
+        if not ir or args.svg:raise ValueError('Supply --ir and omit positional SVG for --build')
+        from ir_validator import validate
+        valid=validate(ir,source_root)
+        write_json(out/'provenance.json',valid)
+        if not valid['valid']:
+            raise ValueError('Correct IR first: '+str(valid['issues'][:3]))
+        write_json(out/'diagram_ir.json',ir)
+        kind=ir['meta']['diagram_type']
+        if kind=='source_edit':
+            from source_patch_editor import patch
+            if not args.original or not args.patch:raise ValueError('Source edit requires --original and --patch')
+            args.svg=out/'edited.svg'
+            patch(args.original,read_json(args.patch),args.svg,source_root)
+            args.layer_policy='source'
+        elif kind=='data_chart':
+            from chart_builder import build
+            made=build(ir,args.binding or '*',source_root,out)
+            args.svg=made['exports']['svg']
+            args.existing_exports=True
+            args.layer_policy='chart'
+        else:
+            from svg_compiler import compile_svg
+            args.svg=out/'diagram.svg'
+            args.layer_policy='compiler'
+            layout=compile_svg(ir,args.svg,valid)
+            write_json(out/'diagram.layout.json',layout)
+    if not args.svg:raise ValueError('Supply SVG, --build or --initialize')
     root=safe_svg(args.svg)
     final_svg=out/Path(args.svg).name
     if final_svg.resolve()!=Path(args.svg).resolve():
         shutil.copyfile(args.svg,final_svg)
-    geometry=geometry_audit(root,args.layer_policy)
+    geometry=geometry_audit(root,args.layer_policy,ir)
     _,pw,ph=svg_size(root)
-    text=''.join(e.text or '' for e in root.iter() if e.tag.split('}')[-1]=='text')
+    text=''.join(''.join(e.itertext()) for e in root.iter() if e.tag.split('}')[-1]=='text')
     if args.existing_exports:
         stem=Path(args.svg)
         pdf,png=stem.with_suffix('.pdf'),stem.with_suffix('.png')
+        if stem.resolve()!=final_svg.resolve():
+            for path in (pdf,png):shutil.copyfile(path,out/path.name)
+            pdf,png=final_svg.with_suffix('.pdf'),final_svg.with_suffix('.png')
         qa=pixel_pdf_audit(pdf,png,round(pw*args.dpi/96),round(ph*args.dpi/96),args.dpi)
         font=glyph_font(text,root.get('font-family'))
         rendering={'ok':not qa['errors'],'backend':'existing-native-exports','pdf':str(pdf),'png':str(png),'pixel_pdf':qa,'font':font}
     else:
         rendering=render(args.svg,out,args.dpi,args.backend)
     report={'svg':str(Path(args.svg).resolve()),'svg_sha256':digest(args.svg),'layer_policy':args.layer_policy,'geometry':geometry,'render':rendering,'errors':list(geometry['errors']),'warnings':list(geometry['warnings'])}
+    if ir and ir['meta'].get('allow_canvas_growth') is False:
+        c=ir['meta']['canvas']
+        factor=96/25.4 if c['unit']=='mm' else 1
+        if abs(c['width']*factor-pw)>.1 or abs(c['height']*factor-ph)>.1:
+            report['errors'].append('fixed_canvas_mismatch')
     if not rendering['ok']:
         report['errors'].append('render_failed')
     if not rendering.get('font',{}).get('coverage'):
         report['errors'].append('font_glyph_coverage_unverified')
+    if rendering.get('ok') and rendering.get('backend')=='matplotlib' and args.layer_policy=='source':
+        report['warnings'].append('check_source_font_substitution')
     report['errors']+=rendering.get('pixel_pdf',{}).get('errors',[])
     report['warnings']+=rendering.get('pixel_pdf',{}).get('warnings',[])
+    source_root=args.source_root or case.get('source_root',str(Path(args.case).parent) if args.case else '/input')
+    if args.layer_policy=='source' and rendering['ok']:
+        from source_patch_editor import edit_audit
+        try:
+            diff=edit_audit(args.svg,rendering['png'],rendering,source_root if args.source_root or args.case else None)
+            report['edit_diff']=diff
+            report['errors'].extend(diff['errors'])
+            report['warnings'].extend(diff['warnings'])
+        except Exception as exc:
+            report['errors'].append('patch_verification_failed:'+str(exc))
+    if args.layer_policy=='chart':
+        from chart_builder import prepare
+        stem=Path(args.svg)
+        mapping=stem.parent/('data_mapping.json' if stem.stem=='chart' else stem.stem+'.mapping.json')
+        if mapping.exists():
+            rec=read_json(mapping)
+            for ext,sha in rec['hashes'].items():
+                if digest(stem.with_suffix('.'+ext))!=sha:report['errors'].append('chart_export_changed:'+ext)
+            if ir:
+                for panel in rec.get('panels',[rec]):
+                    b=next((x for x in ir['data_bindings'] if x['id']==panel['binding_id']),None)
+                    if not b:report['errors'].append('unknown_panel')
+                    else:
+                        fresh=prepare(b,source_root)
+                        for key in ['source_sha256','series','x_values','errors','axes','plotted_point_source_rows']:
+                            if panel.get(key)!=fresh[key]:report['errors'].append('mapping_mismatch:'+key)
+        else:report['warnings'].append('custom_chart_mapping_needs_review')
     if ir:
         from ir_validator import validate
         source_root=args.source_root or case.get('source_root',str(Path(args.case).parent) if args.case else '/input')
         validation=validate(ir,source_root)
+        if args.layer_policy=='source' and report.get('edit_diff'):
+            checks=report['edit_diff']['source_checks']
+            operations=read_json(Path(args.svg).parent/'change_log.json')['operations']
+            for op,check in zip(operations,checks):
+                validation['provenance'].append(dict(check,id=op['target_id'],kind='patch',source_ref=op['source_ref']))
+            validation['source_total']+=len(checks)
+            validation['source_verified']+=sum(c['ok'] for c in checks)
+            validation['source_coverage']=validation['source_verified']/max(1,validation['source_total'])
         write_json(out/'provenance.json',validation)
         if not validation['valid'] or validation['source_coverage']<1:
             report['errors'].append('IR_or_source_validation_incomplete')
-        if validation['issues']:
-            report['warnings'].append('IR_issues_require_review')
+        for item in validation['issues']:
+            if item['level']=='warning':
+                report['warnings'].append(item['code']+':'+item['path'])
+    write_json(out/(Path(args.svg).stem+'.audit.json'),report)
     write_json(out/'export_audit.json',report)
     result=result_checkpoint(case,out,report=report,**kwargs)
-    log('exports_audited',out=str(out/'export_audit.json'),errors=report['errors'],warnings=report['warnings'],result_status=result['status'])
+    log('exports_audited',out=str(out/'export_audit.json'),errors=report['errors'],warnings=report['warnings'],result_status=read_json(out/'delivery_checks.json')['status'])
     return 0 if not report['errors'] else 2
 
 if __name__=='__main__':

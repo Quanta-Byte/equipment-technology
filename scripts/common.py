@@ -98,6 +98,11 @@ def source_text(path, location):
             return '\n'.join('\t'.join(str(c.value) for c in row) for row in cells)
         finally:
             book.close()
+    if suffix=='.svg' and location.startswith('svg:'):
+        node_id=location[4:].lstrip('#')
+        items=[el for el in safe_svg(path).iter() if el.get('id')==node_id]
+        if len(items)!=1:raise ValueError('Expected one SVG element with ID '+node_id)
+        return ET.tostring(items[0],encoding='unicode')
     text = path.read_text(encoding='utf-8-sig')
     match = re.fullmatch(r'lines?:(\d+)(?:-(\d+))?', location)
     if match:
@@ -166,14 +171,21 @@ def text_width(text, size=14):
     return sum(1.0 if unicodedata.east_asian_width(c) in 'WF' else 0.58 for c in str(text)) * size
 
 def wrap_text(text, width, size=14):
-    lines, current = [], ''
-    for c in str(text):
-        if c == '\n' or (current and text_width(current + c, size) > width):
-            lines.append(current)
-            current = ''
-        if c != '\n':
-            current += c
-    return lines + ([current] if current else [])
+    lines=[]
+    for paragraph in str(text).splitlines():
+        current=''
+        for token in re.findall(r'[A-Za-z0-9_+./%°µ-]+|.',paragraph):
+            if current and text_width(current+token,size)>width:
+                lines.append(current.rstrip())
+                current=''
+            if not current and token.isspace():continue
+            for char in token:
+                if current and text_width(current+char,size)>width:
+                    lines.append(current)
+                    current=''
+                current+=char
+        if current.strip():lines.append(current.rstrip())
+    return lines
 
 def finite(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)

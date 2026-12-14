@@ -1,4 +1,4 @@
-# Source-bound scientific diagrams · v1.0.0
+# Source-bound scientific diagrams · v2.0.0
 
 A relocatable, text-only Skill for apparatus_and_technical_route. It reads actual
 research files, makes a source-bound JSON IR, creates or patches editable SVG,
@@ -50,7 +50,7 @@ The fallback chain improves availability; arbitrary machines cannot be guarantee
 | source_patch_editor.py | original.svg patch.json | edited.svg, byte-span change_log.json |
 | export_and_audit.py | SVG + optional case/IR/native fields | vector PDF, >=300 DPI PNG, export_audit.json, result.json |
 
-`common.py` is a support module, not an extra command. Sources resolve from the
+`common.py` and `integrity.py` are support modules. Sources resolve from the
 explicit source root; chart row ranges are inclusive 1-based data rows, excluding
 the header. IR box coordinates use viewBox units (px at 96 dpi), even when the
 physical canvas is in millimeters. Auto growth changes canvas size and is reported;
@@ -64,6 +64,36 @@ express activation/inhibition. Insets are schematic detail symbols only. Colors
 use an Okabe-Ito-inspired palette with redundant line encodings; neither Nature nor
 Science has certified this library. Text wrapping is a mixed-width estimate;
 rendered visual review is required.
+
+## Version 2 workflow
+
+Use `export_and_audit.py --build` with the case, IR and source directory as
+shown in SKILL.md. The compiler evaluates up to three deterministic layouts,
+records routing and overlap diagnostics, and compares actual SVG primitives,
+endpoints, labels, parameters and legend styles with the expected graph.
+The optional independent source_inventory detects deleted facts. Source names
+can include an exact source_term for translated labels. Check every ambiguous
+direction and inferred association against the original source.
+
+For a single binding expect chart.svg, chart.pdf, chart.png and data_mapping.json.
+Multiple bindings use chart_ID.* and chart_ID.mapping.json when selected by ID.
+Use chart_builder.py --panels or --build without a binding to produce panels.*
+and panels.mapping.json together. Provide the physical dimensions of the full
+figure. Set title and series_labels per panel. Supported chart_type values are
+line, scatter, bar, box, heatmap and combo. A combo needs bar_columns and at
+least one line series. Boxplots use raw observations grouped by x, 1.5 IQR
+whiskers and visible outliers. Heatmaps use y columns as rows and x as ticks.
+For supplied symmetric errors map each y column to its error column in
+error_columns, declare matching units and state error_kind. Use display_units
+to request a supported conversion, e.g. {"time_s":"min","signal_mV":"V"}.
+Every source column keeps its original unit in units. Unsupported conversions fail.
+
+Source edits retain unmodified spans and apply inline CSS precedence. For
+complex CSS verify the rendered effect. Supply each operation's region in root
+viewBox coordinates. The audit records changed pixels inside and outside the
+regions and flags no visible change. Check the rendered target yourself.
+Use the current svg_sha256 from export_audit.json in the review record.
+delivery_checks.json records the final gate separately from the case contract.
 
 ## Integrity and scope
 
@@ -89,7 +119,7 @@ review. Synthetic local tests are neither platform cases nor benchmark scores.
 
 ## Sharing and maintenance
 
-Maintainer: repository contributors. Version: 1.0.0. Review changes to the schema
+Maintainer: repository contributors. Version: 2.0.0. Review changes to the schema
 and scripts together and rerun example plus source-edit/chart/failure tests.
 Only text resources belong in this submission tree: at most 50 files, 500KB each,
 2MB total; this implementation targets fewer than 20. Test artifacts and archives

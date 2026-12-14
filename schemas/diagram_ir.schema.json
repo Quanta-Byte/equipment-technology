@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:source-bound-diagram-ir:1.0.0",
+  "$id": "urn:source-bound-diagram-ir:2.0.0",
   "title": "Source-bound scientific diagram IR",
   "type": "object",
   "properties": {
@@ -139,6 +139,40 @@
         "$ref": "#/$defs/inset"
       },
       "minItems": 0
+    },
+    "source_inventory": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "entity",
+              "relation",
+              "stage",
+              "binding"
+            ]
+          },
+          "expect": {
+            "type": "object"
+          },
+          "source_ref": {
+            "$ref": "#/$defs/source"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "expect",
+          "source_ref"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
@@ -399,6 +433,10 @@
             "milestone",
             "other"
           ]
+        },
+        "source_term": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": [
@@ -731,11 +769,59 @@
           "enum": [
             "line",
             "scatter",
-            "bar"
+            "bar",
+            "box",
+            "heatmap",
+            "combo"
           ]
         },
         "source_ref": {
           "$ref": "#/$defs/source"
+        },
+        "display_units": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "error_columns": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "series_labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "bar_columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "title": {
+          "type": "string"
+        },
+        "error_kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "axis_limits": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
         }
       },
       "required": [
