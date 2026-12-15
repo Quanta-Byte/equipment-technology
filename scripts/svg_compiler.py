@@ -38,6 +38,72 @@ def label(parent, ident, text, x, y, size=14, anchor='start', color='#233449', *
     t.text = str(text)
     return t
 
+def classic_layout(ir):
+    nodes = {e['id']:e for e in ir['entities']}
+    leaf = [e for e in ir['entities'] if not e.get('container')]
+    indegree = {e['id']:0 for e in leaf}
+    edges = defaultdict(list)
+    for r in ir['relations']:
+        a,b = r['from'], r['to']
+        if a in indegree and b in indegree and not r.get('loop') and r['flow_type'] != 'feedback_loop':
+            edges[a].append(b)
+            indegree[b] += 1
+    ranks = defaultdict(int)
+    ready = sorted(k for k,v in indegree.items() if not v)
+    while ready:
+        a = ready.pop(0)
+        for b in sorted(edges[a]):
+            ranks[b] = max(ranks[b], ranks[a]+1)
+            indegree[b] -= 1
+            if indegree[b] == 0:
+                ready.append(b)
+                ready.sort()
+    stages = {s['id']:s for s in ir['steps_or_stages']}
+    # Stages occupy explicit adjacent bands; roles become input/method/output rows.
+    columns = defaultdict(list)
+    for e in leaf:
+        col = ranks[e['id']]
+        if ir['meta']['diagram_type'] == 'technical_route' and e.get('stage_id') in stages:
+            col = stages[e['stage_id']]['number']-1
+        columns[col].append(e)
+    boxes = {}
+    order = {'input':0,'method':1,'other':2,'output':3,'milestone':4}
+    for col, group in sorted(columns.items()):
+        next_y=125
+        for row,e in enumerate(sorted(group,key=lambda n:(n.get('parent_id',''),order.get(n.get('role','other'),2),n['id']))):
+            name_lines = wrap_text(entity_name(ir,e), 142, 14)
+            param_lines = sum(len(wrap_text(f'{k}: unspecified' if v['value'] is None else f'{k}: {v["value"]} {v["unit"] or ""}', 172, 11)) for k,v in e['params'].items())
+            h = max(100, 60+len(name_lines)*19+param_lines*16+24*int(e["verification_status"]!="verified")+(16 if e['count'] and e['count']>1 else 0))
+            boxes[e['id']] = [60+col*290, next_y, 210, h]
+            next_y+=max(190,h+50)
+            if e.get('box'):
+                boxes[e['id']] = [e['box'][k] for k in ('x','y','width','height')]
+    def container_box(key, seen=None):
+        if key in boxes:
+            return boxes[key]
+        children = [e for e in ir['entities'] if e.get('parent_id') == key]
+        if not children:
+            raise ValueError(f'Container {key} has no children')
+        child_boxes = [container_box(e['id']) for e in children]
+        x,y = min(b[0] for b in child_boxes)-22,min(b[1] for b in child_boxes)-48
+        w,h = max(b[0]+b[2] for b in child_boxes)-x+22,max(b[1]+b[3] for b in child_boxes)-y+22
+        boxes[key] = [x,y,w,h]
+        return boxes[key]
+    for e in ir['entities']:
+        if e.get('container'):
+            container_box(e['id'])
+    if boxes and not any(e.get('box') for e in ir['entities']):
+        shift=max(0,82-min(b[1] for b in boxes.values()))
+        for b in boxes.values():
+            b[1]+=shift
+    canvas=ir['meta']['canvas']
+    scale=96/25.4 if canvas['unit']=='mm' else 1
+    w,h=canvas['width']*scale,canvas['height']*scale
+    needw=max([b[0]+b[2]+70 for b in boxes.values()]+[600])
+    needh=max([b[1]+b[3]+130 for b in boxes.values()]+[400])
+    w,h=max(w,needw),max(h,needh)
+    return boxes,w,h
+
 def branch_order(e,nodes):
     trail=[]
     while e.get('parent_id') in nodes:
@@ -95,7 +161,7 @@ def layout(ir,variant=0):
                 apparatus=instrument(e,mode)
                 h=(116 if apparatus else 52 if mode=='bio_mechanism' else 62)+extra+19*(lines(e)-1)
                 if e['symbol'] in ('decision','milestone'):h+=40
-                if apparatus:h=max(h,148)
+                if apparatus:h=max(148,2*(57+18*(lines(e)-1)),2*(49+extra))
                 boxes[e['id']]=[max(52,28*len(trail)+24)+col*(210+gap),row_y,210,h]
                 row_y+=h+(80 if variant==1 else 65)
                 if e.get('box'):
@@ -121,7 +187,7 @@ def layout(ir,variant=0):
     return boxes,max(w,460),max(h,260)
 
 def instrument(e,mode):
-    return mode in ('apparatus','material_flow') and e['symbol'] in ('reactor','tank','pump','sensor','valve') and all(p['side'] in ('left','right') and .3<=p['offset']<=.7 for p in e['ports'])
+    return all(abs(p['offset']-.5)<.001 for p in e['ports']) and mode in ('apparatus','material_flow') and e['symbol'] in ('reactor','tank','pump','sensor','valve') and all(p['side'] in ('left','right') and .3<=p['offset']<=.7 for p in e['ports'])
 
 def port_point(entity, box, portid):
     p=next(p for p in entity['ports'] if p['id']==portid)
@@ -251,16 +317,23 @@ def quality(report,root):
     return {'issues':audit['errors'],'violations':audit['violations'],'crossings':crossings,'shared_length':round(overlap,2),
             'bends':len(segments)-len(report['routes']),'length':round(sum(math.dist(a,b) for k,a,b in segments),2)}
 
+
 def compile_svg(ir,out,validation):
-    """Score actual routed variants. Keep a complete checkpoint while exploring."""
     import tempfile,shutil
-    if not validation['valid']:raise ValueError('IR validation failed: '+str(validation['issues'][:3]))
+    if not validation['valid']:
+        raise ValueError('IR validation failed: '+str(validation['issues'][:3]))
     path=Path(out)
     path.parent.mkdir(parents=True,exist_ok=True)
+    mode=ir['meta']['diagram_type']
+    special=mode in ('bio_mechanism','technical_route') or any(e.get('parent_id') for e in ir['entities'])
+    choices=[0,1,-1] if special else [-1,0,1]
+    if ir['meta'].get('layout')=='symbols':choices=[0,-1,1]
+    if ir['meta'].get('layout')=='cards':choices=[-1,0,1]
+    if len(ir['entities'])>70:choices=choices[:2]
     history=[]
     best=None
     with tempfile.TemporaryDirectory(dir=path.parent) as folder:
-        for variant in range(1 if len(ir['entities'])>70 or all(e.get('box') for e in ir['entities']) else 3):
+        for variant in choices:
             target=Path(folder)/f'layout{variant}.svg'
             try:
                 report=_compile(ir,target,validation,variant)
@@ -270,16 +343,17 @@ def compile_svg(ir,out,validation):
                 if target.exists() and not path.exists():shutil.copyfile(target,path)
                 continue
             history.append({'variant':variant,**metrics})
-            score=(len(metrics['issues']),len(metrics['violations']),metrics['crossings'],metrics['shared_length'],metrics['bends'],metrics['length'])
+            score=(len(metrics['issues']),len(metrics['violations']),metrics['crossings'],metrics['shared_length'],metrics['bends'])
             if best is None or score<best[0]:
                 best=(score,variant,report)
-                if not metrics['issues'] or not path.exists() or ET.parse(path).getroot().get('data-compile-status')!='complete':
-                    target.replace(path)
-            if score[:5]==(0,0,0,0,0):break
-    if best is None or best[0][0]:
+                target.replace(path)
+            if not metrics['issues'] and not metrics['crossings']:break
+    if best is None:
         write_json(path.with_suffix('.layout.json'),{'candidates':history,'accepted':False})
-        raise ValueError('Repair layout, inspect '+str(path.with_suffix('.layout.json'))+' '+str(history[0])[:400])
-    return dict(best[2],selected=best[1],candidates=history)
+        raise ValueError('No complete route. Inspect layout diagnostics: '+str(history[0])[:300])
+    # Export the best available complete drawing even when review is needed.
+    # The independent audit still fails on geometry/semantic errors.
+    return dict(best[2],selected=best[1],accepted=not best[0][0],candidates=history)
 
 def _compile(ir, out, validation, variant):
     if ir['meta']['diagram_type'] in ('source_edit','data_chart'):
@@ -295,7 +369,7 @@ def _compile(ir, out, validation, variant):
     strings.extend(i['meaning'] for i in ir['legend_items'])
     strings.extend(i['title'] for i in ir.get('insets',[]))
     font=configure_text_metrics(''.join(strings),ir['meta']['font_family'])
-    boxes,w,h=layout(ir,variant)
+    boxes,w,h=classic_layout(ir) if variant==-1 else layout(ir,variant)
     canvas=ir['meta']['canvas']
     physical=[canvas[k]*(96/25.4 if canvas['unit']=='mm' else 1) for k in ('width','height')]
     fixed=not ir['meta'].get('allow_canvas_growth',True)
@@ -347,7 +421,7 @@ def _compile(ir, out, validation, variant):
             b[1]+=dy
     if w*h>30000000:
         raise ValueError('Canvas exceeds 30M SVG units; split the figure into panels')
-    root=ET.Element('{'+SVG+'}svg',{'width':f'{physical[0]*25.4/96:.7f}mm','height':f'{physical[1]*25.4/96:.7f}mm','viewBox':f'0 0 {w} {h}','font-family':font['family'] or ir['meta']['font_family'],'data-compiler':'source-bound-diagram-v2'})
+    root=ET.Element('{'+SVG+'}svg',{'width':f'{physical[0]*25.4/96:.7f}mm','height':f'{physical[1]*25.4/96:.7f}mm','viewBox':f'0 0 {w} {h}','font-family':font['family'] or ir['meta']['font_family'],'data-compiler':'source-bound-diagram-v3'})
     meta=el(root,'metadata',id='diagram-metadata')
     meta.text=json.dumps({'expected':manifest(ir),'case_id':ir['meta']['case_id'],'ir_sha256':hashlib.sha256(json.dumps(ir,sort_keys=True,ensure_ascii=False).encode()).hexdigest(),'source_coverage':validation['source_coverage'],'note':'Editable text and semantic IDs; renderer profile: simple SVG primitives.'},ensure_ascii=False)
     layers={}
@@ -416,6 +490,24 @@ def _compile(ir, out, validation, variant):
             if mode=='bio_mechanism':
                 el(group,'rect',x=x+5,y=y+5,width=nw-10,height=nh-10,rx=17,fill='none',stroke='#B2D2D8',stroke_width=1)
             label(layers['labels'],key+'-name',ent['name'],x+15,y+25,14,color='#265767',data_owner=key)
+            continue
+        if variant==-1:
+            el(group,'rect',id=ent['id']+'-card',x=x,y=y,width=nw,height=nh,rx=10,fill=palette['panel'] if container else '#ffffff',stroke=color,stroke_width=1.5,stroke_dasharray='6,4' if container else None)
+            symbol(group,symbols[ent['symbol']]['primitive'],x+12,y+14,30,23,color,ent['id']+'-symbol')
+            lines=wrap_text(entity_name(ir,ent),nw-66,14)
+            for i,line in enumerate(lines):
+                label(layers['labels'],ent['id']+f'-name-{i}',line,x+54,y+29+i*19,14,data_owner=ent['id'],data_source_ref=src)
+            yy=y+max(50,30+len(lines)*19)
+            if ent['count'] is not None and ent['count']>1:
+                label(layers['labels'],ent['id']+'-count',f'count: {ent["count"]}',x+14,yy,11,data_owner=ent['id'])
+                yy+=16
+            for k,v in ent['params'].items():
+                text=f'{k}: '+('unspecified' if v['value'] is None else f'{v["value"]} {v["unit"] or ""}')
+                for line in wrap_text(text,nw-26,11):
+                    label(layers['labels'],ent['id']+f'-param-{int(yy)}',line,x+14,yy,11,data_owner=ent['id'])
+                    yy+=16
+            if ent['verification_status']!='verified':
+                label(layers['annotations'],ent['id']+'-uncertain','? '+ent['verification_status'],x+14,y+nh-10,10,color='#a64b00',data_owner=ent['id'])
             continue
         center=x+nw/2
         mid=y+nh/2

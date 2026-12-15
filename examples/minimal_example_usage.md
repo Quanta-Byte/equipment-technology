@@ -1,17 +1,15 @@
 # Illustrative local invocation, not a formal case or benchmark
 
-Quick v2 run from the directory containing the installed Skill, after setting
-SKILL to its absolute path:
+For the shortest run set SKILL to the deployed folder. Then run
 
 ```bash
-python -B "$SKILL/scripts/export_and_audit.py" --build \
-  --ir "$SKILL/examples/minimal_example_ir.json" --source-root "$SKILL/examples" \
-  --out-dir /app/work/example-output
+python -B "$SKILL/scripts/export_and_audit.py" --build --ir "$SKILL/examples/minimal_example_ir.json" --source-root "$SKILL/examples" --out-dir /app/work/demo
 ```
 
-This writes an illustrative diagram and a partial result without an official
-case contract. Check export_audit.json and delivery_checks.json. The detailed
-commands below show the individual stages.
+Inspect the two water arrows, volume and temperature against lines 3 to 6.
+Expect the graph and real renders, plus a partial status because this example
+has no formal case contract. For a real job follow the finalization steps
+in SKILL.md. Individual commands are shown below.
 
 Run with Python 3.10+, Matplotlib, Pillow and a covering CJK font. PyMuPDF verifies
 PDF vectors/embedding; jsonschema provides full schema checks. The environment

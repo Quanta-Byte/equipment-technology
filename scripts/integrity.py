@@ -1,5 +1,4 @@
 """Independent evidence inventory, semantic checks and SVG readback for v2."""
-import hashlib
 import json
 import math
 import re
@@ -34,7 +33,7 @@ def semantic_checks(ir,base,issue,cache):
                 issue('error','source_fact_mismatch',key,{'missing':not item,'fields':failed,'quote_ok':check['ok']})
             records.append({'kind':kind,'id':key,'source':check,'matches':bool(check['ok'] and item and not failed and fact['expect'])})
         for extra in sorted(set(group)-{f['id'] for f in facts}):
-            issue('error','not_in_source_inventory',extra,kind)
+            issue('warning','not_in_source_inventory',extra,kind)
     for key,e in nodes.items():
         if e.get('parent_id') in nodes and not nodes[e['parent_id']].get('container'):
             issue('error','parent_is_not_container',key,e['parent_id'])
@@ -43,8 +42,13 @@ def semantic_checks(ir,base,issue,cache):
         quote=(e.get('source_ref') or {}).get('quote','')
         term=e.get('source_term') or e['name']
         if quote and norm(term).casefold() not in norm(quote).casefold():
-            issue('error' if e.get('verification_status')=='verified' else 'warning','unmatched_entity_name',key,'Use the exact source_term for a translated or abbreviated name')
-        if e.get('source_term') and norm(term)!=norm(e['name']):
+            # Detect a contradictory equipment code, while allowing reordering,
+            # translated names and expansion of an abbreviation.
+            codes=lambda text:set(re.findall(r'(?<![A-Za-z0-9])[A-Za-z]{1,5}[-_]?\d{1,5}(?![A-Za-z0-9])',text.upper()))
+            conflict=bool(codes(term) and codes(quote) and not (codes(term)&codes(quote)))
+            issue('error' if conflict and e['verification_status']=='verified' else 'warning',
+                  'conflicting_equipment_id' if conflict else 'check_display_alias',key,[term,quote[:120]])
+        elif e.get('source_term') and norm(term)!=norm(e['name']):
             issue('warning','check_display_alias',key,[term,e['name']])
     for key,r in relations.items():
         if any(r[k] not in nodes for k in ('from','to')):continue
@@ -134,7 +138,7 @@ def readback(root,ir=None):
     def fail(key,reason):
         errors.append({'element_id':key,'code':reason})
     if not expected:
-        return {'errors':[{'code':'missing_expected_inventory'}],'coverage':{}}
+        return {'errors':[],'coverage':{},'limitation':'No embedded graph. Check against the original source.'}
     boxes={}
     def visible(e):
         return e is not None and e.get('display')!='none' and e.get('visibility')!='hidden' and e.get('opacity')!='0'

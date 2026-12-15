@@ -325,89 +325,118 @@ def contract_keys(contract):
     return [k for k in contract if k not in ('$schema','type','required','description','additionalProperties')]
 
 def result_checkpoint(case,out,fields=None,contract=None,report=None,ir=None,review=None,initialize=False):
+    """Preserve native data, refresh derived arrays and keep QA in a sidecar."""
     out=Path(out)
     out.mkdir(parents=True,exist_ok=True)
     contract=contract if contract is not None else case.get('output_contract')
     path=out/'result.json'
+    case_id=case.get('case_id',case.get('id',ir['meta']['case_id'] if ir else None))
     data=read_json(path) if path.exists() else {}
-    incoming_id=case.get('case_id',case.get('id',ir['meta']['case_id'] if ir else None))
-    if incoming_id and data.get('case_id') not in (None,incoming_id):
-        data={}
-    if fields:
-        data.update(fields)
-    keys=[x for x in contract_keys(contract) if x]
-    for key in keys:
-        data.setdefault(key,None)
-    data['case_id']=case.get('case_id',case.get('id',ir['meta']['case_id'] if ir else None))
-    data['status']='partial'
+    if data.get('case_id')!=case_id:data={}
+    keys=[k for k in contract_keys(contract) if k]
     props=contract.get('properties',{}) if isinstance(contract,dict) else {}
     closed=isinstance(contract,dict) and contract.get('additionalProperties') is False
-    native={k:v for k,v in data.items() if k in keys and k not in ('status','case_id') and v is not None}
-    if data.get('uncertainty') is None:data['uncertainty']=[]
-    if not isinstance(data['uncertainty'],list):
-        data['uncertainty']=[data['uncertainty']]
-    if data.get('change_log') is None:data['change_log']=[]
-    if data.get('sources') is None:data['sources']=[]
-    if ir:
-        uncertainty=ir['uncertainties_and_conflicts']
-        data['uncertainty']=[x for x in data['uncertainty'] if not isinstance(x,dict) or x.get('origin')!='ir']+[dict(x,origin='ir') for x in uncertainty if x.get('resolution_status')!='resolved']
-    if (out/'provenance.json').exists():
-        data['sources']=read_json(out/'provenance.json').get('provenance',[])
-    if (out/'change_log.json').exists():
-        data['change_log']=read_json(out/'change_log.json')
-    artifacts=[]
-    for artifact in sorted(out.iterdir()):
-        if artifact.is_file() and artifact.suffix in ('.svg','.pdf','.png','.json') and artifact.name not in ('result.json','export_audit.json','delivery_checks.json'):
-            artifacts.append({'path':artifact.name,'bytes':artifact.stat().st_size,'sha256':digest(artifact)})
-    data['artifacts']=artifacts
-    data.update(native)
-    if closed:
-        data={k:v for k,v in data.items() if k in props or k=='case_id'}
-    unresolved=[x for x in (ir or {}).get('uncertainties_and_conflicts',[]) if x.get('resolution_status')!='resolved']
+    if fields:data.update(fields)
+    if closed:data={k:v for k,v in data.items() if k in props}
+    data['case_id']=case_id
+    for key in keys:
+        if key not in data:data[key]=None
     issues=[]
-    if data['case_id'] is None:
-        issues.append('case_id_missing')
-    if not keys:
-        issues.append('output_contract_not_machine_readable; Agent must transcribe all task.md fields into --result-fields and --contract')
-    missing=[k for k in keys if data.get(k) is None]
-    if missing:
-        issues.append('native_fields_unfilled:'+','.join(missing))
-    if not initialize and report:
-        if review and review.get('svg_sha256')!=report.get('svg_sha256'):
-            issues.append('review_missing_or_stale_svg_sha256')
-        if not ir and report.get('layer_policy')=='compiler':
-            issues.append('source_ir_required_for_final_verification')
-        acknowledged=set(review.get('acknowledged_warnings',[])) if review else set()
-        if report.get('errors') or any(w not in acknowledged for w in report.get('warnings',[])):
-            issues.append('export_QA_errors_or_unverified_checks')
-        if not report.get('render',{}).get('ok'):
-            issues.append('exports_incomplete')
+    if not case_id:issues.append('case_id_missing')
+    if not keys:issues.append('native_contract_not_supplied')
+    artifacts=[{'path':f.name,'bytes':f.stat().st_size,'sha256':digest(f)}
+               for f in sorted(out.iterdir()) if f.is_file() and f.name not in
+               ('result.json','delivery_checks.json','frozen_original.svg') and not f.name.endswith('.tmp')]
+    sources=read_json(out/'provenance.json').get('provenance',[]) if (out/'provenance.json').is_file() else []
+    log_data=read_json(out/'change_log.json') if (out/'change_log.json').is_file() else {}
+    questions=[x for x in (ir or {}).get('uncertainties_and_conflicts',[]) if x.get('resolution_status')!='resolved']
+    if questions:issues.append('unresolved_source_conflicts')
+    generated={'artifacts':artifacts,'sources':sources,'uncertainty':questions,
+               'change_log':log_data.get('operations',[]) if isinstance(log_data,dict) else log_data}
+    # A field supplied explicitly with non-empty content is authoritative.
+    # Empty placeholders and prior auto-generated snapshots must never mask new files.
+    prior=read_json(out/'delivery_checks.json') if (out/'delivery_checks.json').exists() else {}
+    auto={}
+    for k,rows in generated.items():
+        if closed and k not in props:continue
+        if (fields or {}).get(k) not in (None,[],{}):continue
+        if data.get(k) not in (None,[],{}) and k not in prior.get('generated_fields',{}):continue
+        spec=props.get(k,{})
+        if not isinstance(spec,dict):spec={}
+        if spec.get('type')=='object' and k=='change_log':
+            data[k]=log_data
+        elif spec.get('type')=='object' or isinstance(data.get(k),dict):
+            # An arbitrary object may be keyed by panel, role, etc. Never guess it.
+            continue
+        elif spec.get('type','array')=='array':
+            item=spec.get('items',{})
+            if isinstance(item,dict) and item.get('type')=='string':
+                if k=='artifacts':data[k]=[a['path'] for a in rows]
+                elif k=='sources':data[k]=list(dict.fromkeys(
+                    str(q['source_ref']['file'])+' '+str(q['source_ref']['location'])
+                    for q in rows if q.get('source_ref')))
+                else:data[k]=[q.get('description') or q.get('reason') or json.dumps(q,ensure_ascii=False) for q in rows]
+            else:data[k]=rows
+        else:continue
+        auto[k]=True
+    missing=[k for k in keys if k!='status' and data.get(k) is None]
+    if missing:issues.append('native_fields_unfilled:'+','.join(missing))
+    if initialize or not report:issues.append('checkpoint_only')
     else:
-        issues.append('checkpoint_only')
-    if not review or not review.get('source_reviewed') or not review.get('visual_reviewed'):
-        issues.append('agent_source_and_visual_review_pending')
-    elif not review.get('evidence'):
-        issues.append('review_evidence_missing')
-    if unresolved or (data.get('uncertainty') and 'uncertainty' not in native):
-        issues.append('unresolved_uncertainty')
-    # Candidate status must satisfy the native schema too. Never replace unknowns
-    # with plausible scientific values just to satisfy required fields.
-    def set_status():
-        outcome='completed' if not issues else ('failed' if not initialize and not any(a['path'].endswith(('.svg','.png','.pdf')) for a in artifacts) else 'partial')
-        if not closed or 'status' in props:data['status']=outcome
-        return outcome
-    set_status()
+        if report['errors'] or not report['render']['ok']:issues.append('export_or_source_checks_failed')
+        if not review or not review.get('source_reviewed') or not review.get('visual_reviewed') or not review.get('evidence'):
+            issues.append('source_and_visual_review_pending')
+        elif review.get('svg_sha256') and review['svg_sha256']!=report['svg_sha256']:
+            issues.append('stale_review')
+        if not sources and not data.get('sources') and not (review or {}).get('source_locations'):
+            issues.append('source_locations_missing')
+        if not ir and report.get('layer_policy')=='compiler':issues.append('IR_required_to_recheck_graph')
+        if report.get('warnings') and not ((review or {}).get('warnings_checked') or
+             set(report['warnings']).issubset(set((review or {}).get('acknowledged_warnings',[])))):
+            issues.append('inspect_warnings')
+        if review and review.get('unresolved'):issues.append('review_unresolved')
+    def status():
+        value='completed' if not issues else 'partial'
+        if not initialize and not any(f['path'].endswith(('.svg','.pdf','.png')) for f in artifacts):value='failed'
+        if not closed or 'status' in props:data['status']=value
+        return value
+    status()
     if isinstance(contract,dict) and 'properties' in contract:
         try:
             import jsonschema
             for err in jsonschema.Draft202012Validator(contract).iter_errors(data):
-                issues.append('native_schema:'+str(list(err.path))+':'+err.message)
-        except ImportError:
-            issues.append('native_schema_types_unverified_without_jsonschema')
-    checks={'status':set_status(),'contract_fields':keys,'unfilled_fields':missing,'issues':issues,'review':review,'artifacts':artifacts,'open_questions':unresolved}
+                issues.append('native_schema:'+str(list(err.path))+':'+err.message[:320])
+        except ImportError:issues.append('native_schema_type_check_unavailable')
+    checks={'status':status(),'case_id':case_id,'contract_fields':keys,'unfilled_fields':missing,
+            'issues':issues,'review':review,'artifacts':artifacts,'generated_fields':auto,
+            'warnings':(report or {}).get('warnings',[]),'open_questions':questions}
     write_json(out/'delivery_checks.json',checks)
     write_json(path,data)
     return data
+
+def finish(args,out,case,kwargs):
+    """Finalize the inspected files in place. Verify all recorded hashes first."""
+    report=read_json(out/'export_audit.json')
+    for name,sha in report['inspected_files'].items():
+        if Path(name).name!=name or not (out/name).is_file() or digest(out/name)!=sha:
+            raise ValueError('File changed since rendering. Re-audit '+name)
+    ir=kwargs['ir']
+    if ir and (out/'diagram_ir.json').exists() and ir!=read_json(out/'diagram_ir.json'):
+        raise ValueError('IR changed. Rebuild before finalizing.')
+    if case.get('case_id') and case['case_id']!=report.get('case_id'):
+        raise ValueError('Case changed since export')
+    if (out/'provenance.json').exists():
+        for row in read_json(out/'provenance.json').get('provenance',[]):
+            if row.get('ok') and row.get('sha256') and digest(row['file'])!=row['sha256']:
+                raise ValueError('Source changed, re-read '+row['file'])
+    if args.review_evidence:
+        kwargs['review']={'source_reviewed':True,'visual_reviewed':True,
+                          'evidence':args.review_evidence,'warnings_checked':args.warnings_checked}
+    if kwargs.get('review'):kwargs['review'].setdefault('svg_sha256',report['svg_sha256'])
+    result_checkpoint(case,out,report=report,**kwargs)
+    checks=read_json(out/'delivery_checks.json')
+    log('review_recorded',status=checks['status'],issues=checks['issues'])
+    return 0 if checks['status']=='completed' else 2
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -427,6 +456,9 @@ def main():
     p.add_argument('--original',help='Original editable SVG for --build source_edit')
     p.add_argument('--patch',help='Operations JSON for --build source_edit')
     p.add_argument('--binding',help='Select one chart binding, otherwise create all panels')
+    p.add_argument('--finalize',action='store_true',help='Record real review without rebuilding the inspected files')
+    p.add_argument('--review-evidence',help='Describe your actual source and visual checks after inspection')
+    p.add_argument('--warnings-checked',action='store_true',help='Use only after checking all reported warnings')
     p.add_argument('--initialize',action='store_true',help='Write partial result checkpoint before compilation')
     args=p.parse_args()
     if args.dpi is not None and args.dpi<300:
@@ -437,6 +469,22 @@ def main():
     ir=read_json(args.ir) if args.ir else None
     args.dpi=args.dpi or (ir['meta']['canvas']['dpi'] if ir else 300)
     kwargs={'fields':read_json(args.result_fields) if args.result_fields else None,'contract':read_json(args.contract) if args.contract else None,'ir':ir,'review':read_json(args.review) if args.review else None}
+    if args.finalize:
+        if args.build or args.initialize:raise ValueError('Finalize separately after inspection')
+        try:
+            return finish(args,out,case,kwargs)
+        except (ValueError,OSError,KeyError,TypeError) as exc:
+            # A previous success must never survive a failed recheck.
+            for filename in ('result.json','delivery_checks.json'):
+                path=out/filename
+                if not path.is_file():continue
+                data=read_json(path)
+                if data.get('status')=='completed':data['status']='partial'
+                if filename=='delivery_checks.json':
+                    data['review']=None
+                    data['issues']=['recheck_failed: '+str(exc)[:320]]
+                write_json(path,data)
+            raise
     result_checkpoint(case,out,initialize=True,**kwargs)
     if args.initialize:
         log('result_checkpointed',out=str(out/'result.json'),status='partial')
@@ -505,7 +553,7 @@ def main():
     report['errors']+=rendering.get('pixel_pdf',{}).get('errors',[])
     report['warnings']+=rendering.get('pixel_pdf',{}).get('warnings',[])
     source_root=args.source_root or case.get('source_root',str(Path(args.case).parent) if args.case else '/input')
-    if args.layer_policy=='source' and rendering['ok']:
+    if args.layer_policy=='source' and rendering['ok'] and (Path(args.svg).parent/'change_log.json').exists():
         from source_patch_editor import edit_audit
         try:
             diff=edit_audit(args.svg,rendering['png'],rendering,source_root if args.source_root or args.case else None)
@@ -514,6 +562,8 @@ def main():
             report['warnings'].extend(diff['warnings'])
         except Exception as exc:
             report['errors'].append('patch_verification_failed:'+str(exc))
+    if args.layer_policy=='source' and not (Path(args.svg).parent/'change_log.json').exists():
+        report['warnings'].append('inspect_external_source_edit_and_changes')
     if args.layer_policy=='chart':
         from chart_builder import prepare
         stem=Path(args.svg)
@@ -549,6 +599,10 @@ def main():
         for item in validation['issues']:
             if item['level']=='warning':
                 report['warnings'].append(item['code']+':'+item['path'])
+    report['case_id']=case.get('case_id',case.get('id',ir['meta']['case_id'] if ir else None))
+    report['inspected_files']={p.name:digest(p) for p in out.iterdir() if p.is_file()
+        and p.name not in ('result.json','delivery_checks.json','export_audit.json')
+        and not p.name.endswith(('.audit.json','.tmp'))}
     write_json(out/(Path(args.svg).stem+'.audit.json'),report)
     write_json(out/'export_audit.json',report)
     result=result_checkpoint(case,out,report=report,**kwargs)

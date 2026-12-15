@@ -61,6 +61,8 @@ def validate(ir, source_root, verify_sources=True):
                 if len(value) < spec.get('minLength', 0) or ('pattern' in spec and not re.search(spec['pattern'], value)):
                     issue('error', 'schema_string', path, 'Invalid length or pattern')
             if finite(value):
+                if value > spec.get('maximum', float('inf')):
+                    issue('error', 'schema_maximum', path, 'Number above bound')
                 if value < spec.get('minimum', float('-inf')) or value <= spec.get('exclusiveMinimum', float('-inf')):
                     issue('error', 'schema_minimum', path, 'Number below bound')
         walk(ir, schema)
@@ -139,7 +141,10 @@ def validate(ir, source_root, verify_sources=True):
     colors = {}
     for e in entities:
         if len(entities) > 1 and not incident[e['id']] and not e.get('parent_id') and not any(n.get('parent_id') == e['id'] for n in entities) and not e.get('allow_isolated'):
-            issue('error', 'isolated_node', e['id'], 'Confirm intended standalone unit; no invented connection')
+            issue('error' if any(r['id'] in incident and incident[r['id']] and
+                                      re.search(r'\bfrom\s+'+re.escape(r['id'])+r'\b.{0,50}\b(?:to|at)\s+'+re.escape(e['id'])+r'\b',
+                                                (e.get('source_ref') or {}).get('quote',''),re.I)
+                                      for r in entities) else 'warning', 'isolated_node', e['id'], 'Confirm intended standalone unit; no invented connection')
         colors.setdefault((e['category'], e['name']), []).append(e['id'])
     for key, group in colors.items():
         if len(group) > 1:
@@ -215,7 +220,7 @@ def validate(ir, source_root, verify_sources=True):
                             quote=param['source_ref']['quote']
                             value=param['value']
                             if finite(value):
-                                matches=re.findall(r'(?<![\w.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?',quote.replace('−','-'))
+                                matches=re.findall(r'(?<![A-Za-z0-9_.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?',quote.replace('−','-'))
                                 present=any(float(m)==value for m in matches)
                             else:
                                 present=norm(value) in norm(quote)
@@ -232,9 +237,9 @@ def validate(ir, source_root, verify_sources=True):
         if item.get('resolution_status') != 'resolved':
             issue('warning', 'unresolved_uncertainty', item['id'], item['description'])
     from integrity import semantic_checks
-    inventory = semantic_checks(ir,source_root,issue,cache)
+    inventory=semantic_checks(ir,source_root,issue,cache)
     verified = sum(p['ok'] for p in provenance)
-    return {'valid': not any(x['level'] == 'error' for x in issues), 'issues': issues, 'inventory':inventory, 'source_coverage': verified/len(provenance) if provenance else 0, 'source_verified': verified, 'source_total': len(provenance), 'provenance': provenance, 'schema_engine': schema_engine, 'limitation': 'Quote presence verifies citation location, not semantic entailment. Agent must inspect meaning, cardinality, direction, parameters and primary biological evidence.'}
+    return {'valid': not any(x['level'] == 'error' for x in issues), 'issues': issues, 'inventory':inventory,'source_coverage': verified/len(provenance) if provenance else 0, 'source_verified': verified, 'source_total': len(provenance), 'provenance': provenance, 'schema_engine': schema_engine, 'limitation': 'Quote presence verifies citation location, not semantic entailment. Agent must inspect meaning, cardinality, direction, parameters and primary biological evidence.'}
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)

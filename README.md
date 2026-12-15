@@ -1,4 +1,4 @@
-# Source-bound scientific diagrams · v2.0.0
+# Source-bound scientific diagrams · v3.0.0
 
 A relocatable, text-only Skill for apparatus_and_technical_route. It reads actual
 research files, makes a source-bound JSON IR, creates or patches editable SVG,
@@ -50,7 +50,7 @@ The fallback chain improves availability; arbitrary machines cannot be guarantee
 | source_patch_editor.py | original.svg patch.json | edited.svg, byte-span change_log.json |
 | export_and_audit.py | SVG + optional case/IR/native fields | vector PDF, >=300 DPI PNG, export_audit.json, result.json |
 
-`common.py` and `integrity.py` are support modules. Sources resolve from the
+`common.py` and `integrity.py` support the six commands. Sources resolve from the
 explicit source root; chart row ranges are inclusive 1-based data rows, excluding
 the header. IR box coordinates use viewBox units (px at 96 dpi), even when the
 physical canvas is in millimeters. Auto growth changes canvas size and is reported;
@@ -65,15 +65,24 @@ use an Okabe-Ito-inspired palette with redundant line encodings; neither Nature 
 Science has certified this library. Text wrapping is a mixed-width estimate;
 rendered visual review is required.
 
-## Version 2 workflow
+## Building and checking a figure
 
-Use `export_and_audit.py --build` with the case, IR and source directory as
-shown in SKILL.md. The compiler evaluates up to three deterministic layouts,
-records routing and overlap diagnostics, and compares actual SVG primitives,
-endpoints, labels, parameters and legend styles with the expected graph.
-The optional independent source_inventory detects deleted facts. Source names
-can include an exact source_term for translated labels. Check every ambiguous
-direction and inferred association against the original source.
+The v1 illustrated card layout is the default for apparatus, flows and steps.
+Set meta.layout to cards or symbols for a preferred first candidate. Compartment
+and phase layouts use dedicated lanes. If geometry fails the compiler tries
+alternative spacing and retains the best complete SVG for inspection. A layout
+with unresolved audit errors remains partial. Fixed physical dimensions use
+a scaled viewBox, so inspect label size after export.
+
+The optional source_inventory is an array of records. Each has kind (entity,
+relation, stage or binding), id, a separate source_ref and expect containing
+the exact factual fields to compare. For instance a relation may specify
+`{"from":"feed","to":"inlet","direction":"forward","marker":"arrow"}`.
+Read these facts from the source independently. A missing expected item is
+an error. Other unlisted claims need review. Names can be translated with
+source_term. The validator protects explicit direction and polarity while
+unrecognized phrasing is flagged for a reader. No automatic check can
+establish that the source inventory itself is complete.
 
 For a single binding expect chart.svg, chart.pdf, chart.png and data_mapping.json.
 Multiple bindings use chart_ID.* and chart_ID.mapping.json when selected by ID.
@@ -92,16 +101,20 @@ Source edits retain unmodified spans and apply inline CSS precedence. For
 complex CSS verify the rendered effect. Supply each operation's region in root
 viewBox coordinates. The audit records changed pixels inside and outside the
 regions and flags no visible change. Check the rendered target yourself.
-Use the current svg_sha256 from export_audit.json in the review record.
-delivery_checks.json records the final gate separately from the case contract.
+Use --finalize after actually inspecting the output. The program compares
+the source and artifact hashes itself. --review-evidence records the inspection
+and --warnings-checked confirms that flagged items were examined. A review
+JSON via --review is also supported. Contract-specific fields take priority.
+Empty source and artifact array placeholders are populated from actual files.
+Inspect delivery_checks.json for open issues. It remains separate from the native
+contract even when additionalProperties is false.
 
 ## Integrity and scope
 
 Primary material overrides inferred topic labels. Quotations are checked at their
 declared page/line/cell/pointer and hashes record versions. Presence of a phrase
 does not establish its scientific meaning. Do not claim data fitting, significance,
-experimental validity or journal-format adaptation. Charts support line/scatter/
-grouped bar and task-authorized none/mean/sum; unsupported chart features require
+experimental validity or journal-format adaptation. Charts support the types above and task-authorized none/mean/sum; unsupported chart features require
 an actual source-reading script in the case work directory, not hand-entered data.
 
 SVG source edits preserve exact bytes outside declared target spans. They do not
@@ -119,7 +132,7 @@ review. Synthetic local tests are neither platform cases nor benchmark scores.
 
 ## Sharing and maintenance
 
-Maintainer: repository contributors. Version: 2.0.0. Review changes to the schema
+Maintainer: repository contributors. Version: 3.0.0. Review changes to the schema
 and scripts together and rerun example plus source-edit/chart/failure tests.
 Only text resources belong in this submission tree: at most 50 files, 500KB each,
 2MB total; this implementation targets fewer than 20. Test artifacts and archives

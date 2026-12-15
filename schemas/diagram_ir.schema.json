@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:source-bound-diagram-ir:2.0.0",
+  "$id": "urn:source-bound-diagram-ir:3.0.0",
   "title": "Source-bound scientific diagram IR",
   "type": "object",
   "properties": {
@@ -79,6 +79,14 @@
         },
         "allow_canvas_growth": {
           "type": "boolean"
+        },
+        "layout": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "symbols",
+            "cards"
+          ]
         }
       },
       "required": [

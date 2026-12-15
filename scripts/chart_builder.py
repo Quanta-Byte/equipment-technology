@@ -75,7 +75,7 @@ def units_for(b):
             source=b['units'][col].replace('μ','µ')
             target=b.get('display_units',{}).get(col,source).replace('μ','µ')
             suffix=col.rsplit('_',1)[-1] if '_' in col else ''
-            if suffix in UNITS and suffix!=source:
+            if suffix in UNITS and source in UNITS and suffix!=source and UNITS[suffix][0]==UNITS[source][0]:
                 raise ValueError('Source header unit disagrees with declared unit for '+col)
             if source!=target and (source not in UNITS or target not in UNITS or UNITS[source][0]!=UNITS[target][0]):
                 raise ValueError('Unsupported unit conversion '+source+' -> '+target)
@@ -84,10 +84,12 @@ def units_for(b):
         if len(targets)!=1:raise ValueError('Mixed displayed units require separate axes/panels')
         unit=targets.pop()
         label=b[axis+'_label']
-        m=re.search(r'[\[(（]([^]()（）]+)[\])）]\s*$',label)
-        if m and m[1].strip().replace('μ','µ')!=unit and (unit!='1' or m[1] in UNITS):
+        # A source label may contain a qualifier after the unit, e.g. (s) (elapsed).
+        parts=[part.strip().replace('μ','µ') for part in re.findall(r'[\[(（]([^\[\]()（）]+)[\])）]',label)]
+        recognized=[part for part in parts if part in UNITS or part in ('%','°C','K','Hz','kHz','MHz','nm','A','mA','W','kW')]
+        if any(part!=unit for part in recognized):
             raise ValueError('Axis unit mismatch: '+label+' expected '+unit)
-        axes[axis]=label if m or unit=='1' else f'{label} ({unit})'
+        axes[axis]=label if unit in parts or unit=='1' else f'{label} ({unit})'
     return factors,axes
 
 def prepare(b,base):
@@ -115,6 +117,8 @@ def prepare(b,base):
         if b['units'].get(ec)!=b['units'][c]:raise ValueError('Error column unit mismatch')
         errors[c]=[numeric(r[ec],ec)*factors[c] for r in rows]
         if min(errors[c])<0:raise ValueError('Negative error magnitude')
+    if kind=='heatmap' and b.get('axis_limits'):
+        raise ValueError('Heatmap axes index cells. Select the source range instead of numeric axis limits')
     if kind=='box' and b['aggregation']!='none':raise ValueError('Boxplots require raw observations')
     groups={}
     for i,x in enumerate(xs):groups.setdefault(x,[]).append(i)
@@ -184,7 +188,9 @@ def draw(ax,b,r,colors):
     ax.set_xlabel(r['axes']['x'])
     for axis,limits in b.get('axis_limits',{}).items():
         if axis not in ('x','y') or limits[0]>=limits[1]:raise ValueError('Expected increasing x/y limits')
-        if axis=='y' and kind!='heatmap' and any(v<limits[0] or v>limits[1] for vs in vals.values() for v in vs):
+        if axis=='x' and kind in ('line','scatter','combo') and any(x<limits[0] or x>limits[1] for x in xs):
+            raise ValueError('Requested axis limits clip x values')
+        if axis=='y' and any(v-err<limits[0] or v+err>limits[1] for col,vs in vals.items() for v,err in zip(vs,r['errors'].get(col,[0]*len(vs)))):
             raise ValueError('Requested axis limits clip plotted values')
         getattr(ax,'set_'+axis+'lim')(limits)
     r['axis_limits']={'x':list(ax.get_xlim()),'y':list(ax.get_ylim())}
@@ -213,7 +219,7 @@ def build(ir,binding_id,source_root,out_dir):
     stem='chart' if len(bindings)==1 else 'panels' if binding_id=='*' else 'chart_'+binding_id
     exports={k:str(out/(stem+'.'+k)) for k in ('svg','pdf','png')}
     cols=1 if len(selected)==1 or size[1]>size[0] else 2
-    with plt.rc_context({'svg.fonttype':'none','pdf.fonttype':42,'font.family':font['family'],'axes.unicode_minus':False,'svg.hashsalt':'source-bound-chart-v2','font.size':10}):
+    with plt.rc_context({'svg.fonttype':'none','pdf.fonttype':42,'font.family':font['family'],'axes.unicode_minus':False,'svg.hashsalt':'source-bound-chart-v3','font.size':10}):
         fig,axes=plt.subplots(math.ceil(len(selected)/cols),cols,figsize=size,squeeze=False,layout='constrained')
         try:
             for ax in list(axes.flat)[len(selected):]:ax.remove()
@@ -222,8 +228,8 @@ def build(ir,binding_id,source_root,out_dir):
                 title=b.get('title',b['id'] if len(selected)>1 else meta['title'])
                 ax.set_title((chr(65+i)+'   ' if len(selected)>1 else '')+title,loc='left',pad=12)
             if len(selected)>1:fig.suptitle(meta['title'],fontsize=14)
-            fig.savefig(exports['svg'],metadata={'Date':None,'Creator':'source-bound-chart-v2'})
-            fig.savefig(exports['pdf'],metadata={'CreationDate':None,'ModDate':None,'Creator':'source-bound-chart-v2'})
+            fig.savefig(exports['svg'],metadata={'Date':None,'Creator':'source-bound-chart-v3'})
+            fig.savefig(exports['pdf'],metadata={'CreationDate':None,'ModDate':None,'Creator':'source-bound-chart-v3'})
             fig.savefig(exports['png'],dpi=canvas['dpi'])
         finally:plt.close(fig)
     report=maps[0] if len(maps)==1 else {'panels':maps}
